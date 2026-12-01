@@ -25,16 +25,21 @@ char uart_getc(void) {
 }
 
 int main(void) {
-    uart_puts("Redo! Skicka 1 eller 2:\n");
+    uint32_t led_state = 0;
+    LEDS = led_state;
+
+    uart_puts("Redo! Tryck 1 eller 2 for att toggla LED:\n");
 
     while (1) {
         char c = uart_getc();
         if (c == '1') {
-            LEDS = 0x1;
-            uart_puts("-> LED 1 PA!\n");
+            led_state ^= 0x1; // Toggla bit 0
+            LEDS = led_state;
+            uart_puts((led_state & 0x1) ? "-> LED 1 PA\n" : "-> LED 1 AV\n");
         } else if (c == '2') {
-            LEDS = 0x2;
-            uart_puts("-> LED 2 PA!\n");
+            led_state ^= 0x2; // Toggla bit 1
+            LEDS = led_state;
+            uart_puts((led_state & 0x2) ? "-> LED 2 PA\n" : "-> LED 2 AV\n");
         } else {
             uart_puts("-> Fick: ");
             uart_putc(c);
