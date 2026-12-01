@@ -3,7 +3,8 @@ module my_soc (
     input  wire       rst_n,
     output reg  [3:0] leds,
     output reg        uart_tx,
-    input  wire       uart_rx
+    input  wire       uart_rx,
+    output wire [5:0] dac_out
 );
     wire        mem_valid;
     wire        mem_instr;
@@ -29,14 +30,13 @@ module my_soc (
         .mem_rdata (mem_rdata)
     );
 
-    // 1. ROM (1 KB) & RAM (256 Byte)
     reg [31:0] rom [0:255];
     initial begin
         $readmemh("build/firmware.hex", rom);
     end
     reg [31:0] ram [0:63];
 
-    // 2. UART TX (Sandare)
+    // UART TX
     reg [9:0] tx_shift;
     reg [3:0] tx_bits;
     reg [3:0] tx_div;
@@ -64,70 +64,50 @@ module my_soc (
         end
     end
 
-    // 3. UART RX (Mottagare)
-    reg [1:0] rx_state; // 0=Idle, 1=Startbit, 2=Data, 3=Stoppbit
-    reg [3:0] rx_div;
-    reg [2:0] rx_bit_idx;
-    reg [7:0] rx_shift;
-    reg [7:0] rx_data;
-    reg       rx_valid;
+    // Digital Sinus-synthesizer (DDS) pa adress 0x4000_0000
+    reg [23:0] phase_acc;
+    reg [23:0] phase_step; // 0 = tyst, annars tonhojd!
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            rx_state   <= 2'd0;
-            rx_div     <= 4'd0;
-            rx_bit_idx <= 3'd0;
-            rx_shift   <= 8'd0;
-            rx_data    <= 8'd0;
-            rx_valid   <= 1'b0;
+            phase_acc  <= 24'd0;
+            phase_step <= 24'd0;
         end else begin
-            // Nollstall rx_valid nar CPU:n laser fran UART-registret
-            if (mem_valid && !mem_ready && mem_addr == 32'h3000_0000 && mem_wstrb == 0) begin
-                rx_valid <= 1'b0;
+            if (mem_valid && !mem_ready && mem_addr == 32'h4000_0000 && mem_wstrb != 0) begin
+                phase_step <= mem_wdata[23:0];
             end
-
-            case (rx_state)
-                2'd0: begin // Vanta pa startbit (lag)
-                    if (uart_rx == 1'b0) begin
-                        rx_state <= 2'd1;
-                        rx_div   <= 4'd0;
-                    end
-                end
-                2'd1: begin // Mitten av startbit (8 klockcykler)
-                    if (rx_div == 4'd7) begin
-                        rx_state   <= 2'd2;
-                        rx_div     <= 4'd0;
-                        rx_bit_idx <= 3'd0;
-                    end else begin
-                        rx_div <= rx_div + 1;
-                    end
-                end
-                2'd2: begin // Las in 8 databitar var 16:e klockcykel
-                    if (rx_div == 4'd15) begin
-                        rx_div   <= 4'd0;
-                        rx_shift <= {uart_rx, rx_shift[7:1]};
-                        if (rx_bit_idx == 3'd7)
-                            rx_state <= 2'd3;
-                        else
-                            rx_bit_idx <= rx_bit_idx + 1;
-                    end else begin
-                        rx_div <= rx_div + 1;
-                    end
-                end
-                2'd3: begin // Stoppbit (16 klockcykler) -> spara byte!
-                    if (rx_div == 4'd15) begin
-                        rx_state <= 2'd0;
-                        rx_data  <= rx_shift;
-                        rx_valid <= 1'b1;
-                    end else begin
-                        rx_div <= rx_div + 1;
-                    end
-                end
-            endcase
+            if (phase_step == 24'd0)
+                phase_acc <= 24'd0;
+            else
+                phase_acc <= phase_acc + phase_step;
         end
     end
 
-    // 4. Buss- och adressavkodare
+    // 32-stegs sinustabell (6-bitars amplitud 0..63)
+    reg [5:0] sine_val;
+    always @(*) begin
+        case (phase_acc[23:19])
+            5'd0:  sine_val = 6'd32; 5'd1:  sine_val = 6'd38;
+            5'd2:  sine_val = 6'd44; 5'd3:  sine_val = 6'd49;
+            5'd4:  sine_val = 6'd54; 5'd5:  sine_val = 6'd58;
+            5'd6:  sine_val = 6'd61; 5'd7:  sine_val = 6'd62;
+            5'd8:  sine_val = 6'd63; 5'd9:  sine_val = 6'd62;
+            5'd10: sine_val = 6'd61; 5'd11: sine_val = 6'd58;
+            5'd12: sine_val = 6'd54; 5'd13: sine_val = 6'd49;
+            5'd14: sine_val = 6'd44; 5'd15: sine_val = 6'd38;
+            5'd16: sine_val = 6'd32; 5'd17: sine_val = 6'd25;
+            5'd18: sine_val = 6'd19; 5'd19: sine_val = 6'd14;
+            5'd20: sine_val = 6'd9;  5'd21: sine_val = 6'd5;
+            5'd22: sine_val = 6'd2;  5'd23: sine_val = 6'd1;
+            5'd24: sine_val = 6'd0;  5'd25: sine_val = 6'd1;
+            5'd26: sine_val = 6'd2;  5'd27: sine_val = 6'd5;
+            5'd28: sine_val = 6'd9;  5'd29: sine_val = 6'd14;
+            5'd30: sine_val = 6'd19; 5'd31: sine_val = 6'd25;
+        endcase
+    end
+    assign dac_out = (phase_step == 24'd0) ? 6'd32 : sine_val;
+
+    // Bussavkodare
     always @(posedge clk) begin
         if (!rst_n) begin
             leds      <= 4'b0000;
@@ -147,7 +127,7 @@ module my_soc (
                         if (mem_wstrb[3:3]) ram[mem_addr[7:2]][31:24] <= mem_wdata[31:24];
                         mem_rdata <= ram[mem_addr[7:2]];
                     end
-                    4'h3: mem_rdata <= {16'b0, rx_data, 6'b0, rx_valid, tx_busy};
+                    4'h3: mem_rdata <= {31'b0, tx_busy};
                     default: mem_rdata <= 32'h0;
                 endcase
             end

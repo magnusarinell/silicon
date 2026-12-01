@@ -1,49 +1,50 @@
 #include <stdint.h>
 
-#define LEDS      (*(volatile uint32_t *)0x10000000)
-#define UART_REG  (*(volatile uint32_t *)0x30000000)
+#define LEDS     (*(volatile uint32_t *)0x10000000)
+#define SYNTH    (*(volatile uint32_t *)0x40000000)
 
-void uart_putc(char c) {
-    while (UART_REG & 1) {
-        // Vanta tills tx_busy (bit 0) ar 0
+#define NOTE_G4  6577
+#define NOTE_A4  7382
+#define NOTE_B4  8286
+#define NOTE_C5  8779
+#define NOTE_D5  9854
+#define NOTE_E5  11061
+#define REST     0
+
+static const uint32_t notes[] = {
+    NOTE_C5, NOTE_A4, NOTE_C5, NOTE_B4, NOTE_C5, NOTE_B4, NOTE_G4,
+    NOTE_A4, NOTE_E5, NOTE_D5, NOTE_C5, NOTE_B4, NOTE_C5, NOTE_B4, NOTE_G4,
+    NOTE_C5, NOTE_A4, NOTE_C5, NOTE_B4, NOTE_C5, NOTE_B4, NOTE_G4,
+    NOTE_A4, NOTE_A4, NOTE_G4, NOTE_A4, NOTE_G4, NOTE_C5
+};
+
+static const uint32_t durs[] = {
+    11000, 11000, 11000, 11000, 11000, 11000, 26000,
+    11000, 11000, 11000, 11000, 11000, 11000, 11000, 26000,
+    11000, 11000, 11000, 11000, 11000, 11000, 26000,
+    11000, 11000, 11000, 11000, 11000, 32000
+};
+
+void delay_cycles(volatile uint32_t count) {
+    while (count--) {
+        __asm__ volatile ("nop");
     }
-    UART_REG = (uint32_t)c;
 }
 
-void uart_puts(const char *s) {
-    while (*s) {
-        uart_putc(*s++);
-    }
-}
-
-char uart_getc(void) {
-    uint32_t val;
-    do {
-        val = UART_REG;
-    } while ((val & 2) == 0); // Vanta tills rx_valid (bit 1) ar 1
-    return (char)((val >> 8) & 0xFF);
+void play_note(uint32_t freq_step, uint32_t duration, uint8_t led) {
+    LEDS = led;
+    SYNTH = freq_step;
+    delay_cycles(duration);
+    SYNTH = REST;
+    delay_cycles(1500);
 }
 
 int main(void) {
-    uint32_t led_state = 0;
-    LEDS = led_state;
-
-    uart_puts("Redo! Tryck 1 eller 2 for att toggla LED:\n");
-
-    while (1) {
-        char c = uart_getc();
-        if (c == '1') {
-            led_state ^= 0x1; // Toggla bit 0
-            LEDS = led_state;
-            uart_puts((led_state & 0x1) ? "-> LED 1 PA\n" : "-> LED 1 AV\n");
-        } else if (c == '2') {
-            led_state ^= 0x2; // Toggla bit 1
-            LEDS = led_state;
-            uart_puts((led_state & 0x2) ? "-> LED 2 PA\n" : "-> LED 2 AV\n");
-        } else {
-            uart_puts("-> Fick: ");
-            uart_putc(c);
-            uart_putc('\n');
-        }
+    for (int i = 0; i < 28; i++) {
+        play_note(notes[i], durs[i], (i & 0xF));
     }
+
+    SYNTH = REST;
+    LEDS = 0xF;
+    while (1) {}
 }
