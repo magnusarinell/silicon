@@ -15,6 +15,6 @@ module soc_tb;
         $dumpfile("soc.vcd");
         $dumpvars(0, soc_tb);
         #25 rst_n = 1;      // Släpp reset så att RISC-V-kärnan vaknar!
-        #2000 $finish;      // Kör i 200 klockcykler
+        #10000 $finish;      // Kör i 200 klockcykler
     end
 endmodule
