@@ -20,3 +20,8 @@ asic: sw
 
 clean:
 	rm -rf build/*
+
+live: sw
+	verilator -Wall -Wno-fatal --cc rtl/soc.v rtl/picorv32.v --top-module my_soc --exe tb/sim_live.cpp -Mdir build/verilator
+	make -C build/verilator -f Vmy_soc.mk Vmy_soc
+	./build/verilator/Vmy_soc
