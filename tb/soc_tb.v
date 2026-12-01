@@ -12,7 +12,7 @@ module soc_tb;
     always #5 clk = ~clk;
 
     initial begin
-        $dumpfile("soc.vcd");
+        $dumpfile("build/soc.vcd");
         $dumpvars(0, soc_tb);
         #25 rst_n = 1;      // Släpp reset så att RISC-V-kärnan vaknar!
         #10000 $finish;      // Kör i 200 klockcykler

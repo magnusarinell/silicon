@@ -1,20 +1,11 @@
-# Simulering & vågformer
+build/
+runs/
 *.vvp
 *.vcd
 *.fst
-*.lxt*
-obj_dir/
-
-# Yosys & syntes-artefakter
-*.json
 *.dot
 *.svg
-*.blif
-*.edif
-
-# OpenLane / fysisk layout (byggkörningar)
-runs/
+*.elf
+*.bin
+*.hex
 *.gds
-*.lef
-*.def
-*.spef

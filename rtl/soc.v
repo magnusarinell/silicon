@@ -30,7 +30,7 @@ module my_soc (
     // Programminne (64 x 32-bitars ord) som laddas direkt fran GCC-bygget!
     reg [31:0] rom [0:63];
     initial begin
-        $readmemh("firmware.hex", rom);
+        $readmemh("build/firmware.hex", rom);
     end
 
     always @(posedge clk) begin
